@@ -1,0 +1,6 @@
+build/
+bin/
+obj/
+.DS_Store
+*.key
+profiles.json

@@ -1,0 +1,63 @@
+name: Build
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/check-local.sh
+      - run: mac/build.sh
+      - name: Self-test with the network blocked
+        run: |
+          export CLAUDEROTATE_HOME="$(mktemp -d)"
+          sandbox-exec -p '(version 1)(allow default)(deny network*)' build/ClaudeRotate.app/Contents/MacOS/ClaudeRotate --self-test
+      - run: ditto -c -k --keepParent build/ClaudeRotate.app ClaudeRotate-mac.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: mac, path: ClaudeRotate-mac.zip }
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - run: dotnet publish windows -c Release -o build
+      - name: Self-test and start-up test
+        shell: pwsh
+        run: |
+          $env:CLAUDEROTATE_HOME = (New-Item -ItemType Directory "$env:RUNNER_TEMP\home").FullName
+          $p = Start-Process build\ClaudeRotate.exe -ArgumentList '--self-test' -Wait -PassThru
+          Get-Content "$env:CLAUDEROTATE_HOME\result.txt"
+          if ($p.ExitCode -ne 0) { exit 1 }
+          $env:CLAUDEROTATE_HOME = (New-Item -ItemType Directory "$env:RUNNER_TEMP\home2").FullName
+          $p = Start-Process build\ClaudeRotate.exe -PassThru
+          Start-Sleep 15
+          if ($p.HasExited) { Write-Error "The app closed by itself"; exit 1 }
+          $net = @(Get-NetTCPConnection -OwningProcess $p.Id -ErrorAction SilentlyContinue)
+          Stop-Process $p
+          if ($net.Count) { Write-Error "Network connection found"; exit 1 }
+          Write-Output "ok    app stays open, no TCP connections"
+      - run: Copy-Item build\ClaudeRotate.exe ClaudeRotate-windows-beta.exe
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: ClaudeRotate-windows-beta.exe }
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [mac, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { merge-multiple: true }
+      - run: sha256sum ClaudeRotate-* > SHA256SUMS.txt
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "ClaudeRotate $GITHUB_REF_NAME"
+          --notes "First release. 100% local: ClaudeRotate makes no network connections. The Windows version is a beta: tested automatically with made-up data, not yet with a real Claude login. See the README for install steps."
+          ClaudeRotate-mac.zip ClaudeRotate-windows-beta.exe SHA256SUMS.txt
