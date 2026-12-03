@@ -59,6 +59,8 @@ Claude Desktop runs one account at a time. Your Code sessions and settings on di
 
 > **Beta means:** the Windows version passes automatic tests with made-up data, but has not been tried with a real Claude login yet. A failed switch is undone automatically. Still, you may have to log in again. [Tell us how it went.](https://github.com/mateuszcopik7/ClaudeRotate/issues)
 
+The Mac version is early too. Its switching method has been used with two real accounts, but this exact release has only passed the automatic tests.
+
 Prefer to trust nobody? Compare `SHA256SUMS.txt`, or build it yourself (below).
 
 ## Use
